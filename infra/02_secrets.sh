@@ -24,6 +24,7 @@ grant () {   # grant SECRET SERVICE_ACCOUNT
 }
 grant database-url   "$API_SA";   grant jwt-secret "$API_SA"
 grant database-url   "$AGENT_SA"; grant gemini-api-key "$AGENT_SA"
+grant jwt-secret     "$AGENT_SA"   # agent must verify the same login tokens as the api
 # web-sa gets no secrets at all: the frontend container has nothing to protect
 
 echo "Secrets stored. Next: bash infra/03_first_deploy.sh"

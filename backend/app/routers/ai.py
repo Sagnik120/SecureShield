@@ -70,8 +70,9 @@ def ask(data: AskIn, user: User = Depends(any_user), authorization: str | None =
         log.error("Agent call failed: %s", type(e).__name__)
         return {"answer": "The assistant is temporarily unavailable. Please try again shortly.", "fallback": True, "sources": []}
 
-    if res.status_code in (401, 403):
-        raise ApiError(res.status_code, "Please sign in again to use the assistant")
+    if res.status_code in (401, 403):  # agent refused the service-to-service call: a config problem, not the user's session
+        log.error("Agent refused the request (%s): check JWT_SECRET is the same on api and agent, and api-sa has run.invoker", res.status_code)
+        return {"answer": "The assistant is temporarily unavailable. Please try again shortly.", "fallback": True, "sources": []}
     if res.status_code == 422:
         raise ApiError(400, "Please rephrase your question")
     if res.status_code >= 400:

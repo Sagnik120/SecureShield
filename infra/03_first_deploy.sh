@@ -27,8 +27,8 @@ if [ -n "$AGENT_DIR" ]; then
 # agent: PRIVATE (no public access). Slow, memory-hungry LLM calls -> low concurrency, long timeout
 gcloud run deploy agent --image="$HELLO" --region="$REGION" \
   --service-account="$AGENT_SA" --no-allow-unauthenticated \
-  --set-secrets="DATABASE_URL=database-url:latest,GEMINI_API_KEY=gemini-api-key:latest" \
-  --set-env-vars="GEMINI_MODEL=${GEMINI_MODEL}" \
+  --set-secrets="DATABASE_URL=database-url:latest,GEMINI_API_KEY=gemini-api-key:latest,JWT_SECRET=jwt-secret:latest" \
+  --set-env-vars="GEMINI_MODEL=${GEMINI_MODEL},ENVIRONMENT=production" \
   --cpu=1 --memory=1Gi --concurrency=10 --timeout=300 \
   --min=1 --max-instances=5 \
   --add-custom-audiences=shop-agent   # lets CI test candidate revisions (tag URLs) with a token
