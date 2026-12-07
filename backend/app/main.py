@@ -10,7 +10,7 @@ from starlette.exceptions import HTTPException
 from app import seed
 from app.core import config, db
 from app.core.utils import ApiError
-from app.routers import admin, admin_reviews, auth, claims, health, payments, plans, policies, proposals, quotes
+from app.routers import admin, ai, admin_reviews, auth, claims, health, payments, plans, policies, proposals, quotes
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 log = logging.getLogger("app")
@@ -31,7 +31,7 @@ async def lifespan(_):
 app = FastAPI(title="SecureShield API", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
 
-for module in (health, auth, plans, quotes, proposals, payments, policies, claims, admin, admin_reviews):
+for module in (health, auth, ai, plans, quotes, proposals, payments, policies, claims, admin, admin_reviews):
     app.include_router(module.router)
 
 
