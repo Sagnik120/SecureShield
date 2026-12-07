@@ -4,6 +4,7 @@
 #   bash infra/scale_demo.sh instances [min]  how many containers served requests in the last N minutes
 #   bash infra/scale_demo.sh armor            via the load balancer: show rate limiting (HTTP 429), needs 05_*
 #   bash infra/scale_demo.sh reset           back to normal settings (80 requests per container)
+#   bash infra/scale_demo.sh idle            between demos: 0 minimum containers for api + agent (cheapest; first request ~5-10s slower)
 set -euo pipefail
 source "$(dirname "$0")/00_config.sh" >/dev/null
 API=$(gcloud run services describe api --region="$REGION" --format="value(status.url)")
@@ -34,7 +35,13 @@ case "${1:-}" in
     ;;
   reset)
     gcloud run services update api --region="$REGION" --concurrency=80 --min-instances=1 --max-instances=10
+    gcloud run services update agent --region="$REGION" --min-instances=1 >/dev/null
     echo "api back to normal: 80 concurrent requests per container, 1 to 10 containers."
     ;;
-  *) sed -n 2,7p "$0"; exit 1 ;;
+  idle)
+    gcloud run services update api --region="$REGION" --min-instances=0 >/dev/null
+    gcloud run services update agent --region="$REGION" --min-instances=0 >/dev/null
+    echo "api and agent now scale to zero when unused. Before the demo run: bash infra/scale_demo.sh reset"
+    ;;
+  *) sed -n 2,8p "$0"; exit 1 ;;
 esac
