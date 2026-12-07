@@ -1,0 +1,56 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+env:
+  WEB_DIR: frontend
+  API_DIR: backend
+  AGENT_DIR: agent
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements.txt }
+      - run: cd "$API_DIR" && pip install -q -r requirements.txt && python -m pytest -q tests
+      - run: cd "$AGENT_DIR" && pip install -q -r requirements.txt && python -m pytest -q tests
+  web-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: cd "$WEB_DIR" && npm ci && npm run build
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: secureshield }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/secureshield
+      JWT_SECRET: ci-only-secret-0123456789abcdef0123456789abcdef
+      CORS_ORIGINS: http://localhost:5173
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements.txt }
+      - run: pip install -q -r "$API_DIR/requirements.txt" httpx pytest
+      - run: cd "$API_DIR" && nohup uvicorn app.main:app --port 8080 > /tmp/api.log 2>&1 &
+      - name: Wait for the backend
+        run: |
+          for i in $(seq 1 60); do curl -fs localhost:8080/api/health >/dev/null && exit 0; sleep 2; done
+          cat /tmp/api.log; exit 1
+      - run: BASE_URL=http://localhost:8080 python -m pytest -q tests/integration
+      - if: failure()
+        run: cat /tmp/api.log
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -q -t ci-web "$WEB_DIR" && docker build -q -t ci-api "$API_DIR" && docker build -q -t ci-agent "$AGENT_DIR"

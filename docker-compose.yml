@@ -1,0 +1,20 @@
+services:
+  backend:
+    build: { context: ./backend, args: { GIT_SHA: local } }
+    env_file: .env
+    environment:
+      CORS_ORIGINS: http://localhost:5173,http://localhost:8081
+    ports: ["8080:8080"]
+
+  frontend:
+    build: { context: ./frontend, args: { GIT_SHA: local } }
+    environment:
+      API_URL: http://localhost:8080
+    ports: ["8081:8080"]
+
+  agent:
+    build: { context: ./agent, args: { GIT_SHA: local } }
+    env_file: .env
+    environment:
+      API_URL: http://backend:8080
+    ports: ["8082:8080"]
