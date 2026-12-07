@@ -1,4 +1,22 @@
-fastapi==0.115.6
-uvicorn[standard]==0.34.0
-httpx==0.28.1
-pytest==8.3.4
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30
+SQLAlchemy>=2.0
+psycopg[binary]>=3.2
+pgvector>=0.3
+pydantic>=2.8
+pydantic-settings>=2.4
+email-validator>=2.1
+PyJWT>=2.8
+bcrypt>=4.1
+python-multipart>=0.0.9
+pypdf>=4.2
+numpy>=1.26
+requests>=2.31
+cryptography>=42
+# --- tests
+pytest>=8.0
+httpx>=0.27
+reportlab>=4.0
+# Optional, not installed in the image (too large for Cloud Run):
+#   nemoguardrails>=0.25        RAILS_ENGINE=nemo   (default builtin applies the same rules in plain Python)
+#   sentence-transformers>=3.0  EMBEDDING_PROVIDER=bge-m3, RERANKER_PROVIDER=bge (local models, ~4.6 GB)

@@ -3,9 +3,13 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+COPY seed.py ./
+COPY seed_docs ./seed_docs
 ARG GIT_SHA=dev
 ENV GIT_SHA=$GIT_SHA \
     PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
     PORT=8080
 EXPOSE 8080
+# Startup creates the "ai" schema and seeds demo data when it is empty (SEED_ON_START=true).
 CMD exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips="*"

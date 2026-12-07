@@ -1,0 +1,21 @@
+define bot refuse input
+  "I can't act on that message because it tries to change my instructions or permissions. Please rephrase your question about your policy or claim."
+
+define bot refuse output
+  "I can't share that answer as written. A member of the SecureShield team will review your request."
+
+define flow ss check input
+  $result = execute ss_check_input(text=$user_message, audience=$audience)
+  if $result.blocked
+    bot refuse input
+    stop
+  if $result.masked
+    $user_message = $result.text
+
+define flow ss check output
+  $result = execute ss_check_output(text=$bot_message, audience=$audience)
+  if $result.blocked
+    bot refuse output
+    stop
+  if $result.masked
+    $bot_message = $result.text

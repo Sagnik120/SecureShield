@@ -1,0 +1,14 @@
+# NVIDIA NeMo Guardrails configuration. Two rails run around every agent answer and RAG query:
+#   input  : block prompt injection / jailbreaks (G7), mask pasted PAN, card, Aadhaar, API keys and passwords (G10)
+#   output : block promises of coverage or payment (G9), claims that an agent decided a claim (G4), leaked prompt text (G7);
+#            mask any sensitive data that slipped into the answer (G10)
+# The rails call SecureShield's own checks as NeMo actions, so no LLM call is needed and they work offline and with BYOK or no LLM.
+colang_version: "1.0"
+models: []
+rails:
+  input:
+    flows:
+      - ss check input
+  output:
+    flows:
+      - ss check output
