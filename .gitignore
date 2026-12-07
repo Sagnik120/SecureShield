@@ -9,3 +9,7 @@ node_modules/
 dist/
 target/
 .DS_Store
+
+# Local deploy guide / patch
+*.pdf
+SecureShield_deploy_patch/

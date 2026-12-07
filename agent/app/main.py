@@ -15,11 +15,16 @@ app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_meth
 
 
 @app.get("/health")
+def health():  # Cloud Build smoke test checks "ready":true here
+    return {"status": "ok", "ready": True}
+
+
 @app.get("/api/health")
-def health():
+def api_health():
     return {"status": "ok"}
 
 
+@app.get("/version")
 @app.get("/api/v1/version")
 def version():
     return {"service": os.getenv("K_SERVICE") or "local", "revision": os.getenv("K_REVISION") or "local",

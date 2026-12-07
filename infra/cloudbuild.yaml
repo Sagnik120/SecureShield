@@ -1,0 +1,44 @@
+# infra/cloudbuild.yaml  -  ONE pipeline for all services ("pipeline as code").
+# Each trigger passes _SERVICE (Cloud Run service: api | agent | web) and _DIR (repo folder
+# with its Dockerfile, e.g. backend/).
+# Steps: build -> push -> deploy as "candidate" with 0% traffic -> smoke-prep + smoke-test the candidate
+#        -> only if it passes, move 100% of traffic to it. A failure leaves users on the old version.
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args: ["build",
+           "-t", "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$SHORT_SHA",
+           "--build-arg", "GIT_SHA=$SHORT_SHA",
+           "${_DIR}"]
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ["push", "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$SHORT_SHA"]
+  - id: deploy-candidate
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    # New revision, NO traffic, reachable at https://candidate---<service-url>.
+    # Only the image changes: env vars, secrets, scaling and service account stay as set by 03.
+    args: ["run", "deploy", "${_SERVICE}",
+           "--image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$SHORT_SHA",
+           "--region=${_REGION}", "--no-traffic", "--tag=candidate",
+           "--update-labels=commit=$SHORT_SHA"]
+  - id: smoke-prep         # gcloud image: find the candidate URL (+ token for the private agent)
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args: ["infra/smoke_test.sh", "prep", "${_SERVICE}", "${_REGION}"]
+  - id: smoke-test         # curl image: call the candidate; any failed check stops the build
+    name: gcr.io/cloud-builders/curl
+    entrypoint: bash
+    args: ["infra/smoke_test.sh", "check", "${_SERVICE}", "$SHORT_SHA"]
+  - id: promote
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args: ["run", "services", "update-traffic", "${_SERVICE}", "--region=${_REGION}", "--to-latest"]
+substitutions:          # defaults; each trigger overrides them
+  _SERVICE: api
+  _DIR: api
+  _REGION: asia-southeast1
+  _AR_REPO: apps
+options:
+  logging: CLOUD_LOGGING_ONLY   # required when builds run as our own service account
+timeout: 1200s
