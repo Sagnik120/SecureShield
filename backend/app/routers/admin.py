@@ -137,3 +137,37 @@ def audit_log(limit: int = 50, offset: int = 0, _: User = Depends(admin_only)):
         rows = all_rows(conn, "SELECT * FROM audit_log ORDER BY id DESC LIMIT %s OFFSET %s",
                         (min(max(limit, 1), 200), max(offset, 0)))
     return {"items": rows}
+
+
+class KycDecision(BaseModel):
+    decision: str
+    note: str | None = None
+
+
+@router.get("/admin/kyc")
+def kyc_queue(status: str = "PENDING", limit: int = 50, offset: int = 0, _: User = Depends(admin_only)):
+    if status not in ("PENDING", "VERIFIED", "REJECTED"):
+        raise ApiError(400, "Validation failed", {"status": "Use PENDING, VERIFIED or REJECTED"})
+    with connect() as conn:
+        rows = all_rows(conn, "SELECT u.id, u.email, u.mobile, u.mobile_verified, u.created_at, p.full_name, p.dob, p.pan_masked, "
+                              "p.pin_code, p.city, p.kyc_status, p.consent_at, p.kyc_note, p.kyc_reviewed_at "
+                              "FROM users u JOIN customer_profiles p ON p.user_id = u.id WHERE p.kyc_status = %s "
+                              "ORDER BY u.created_at LIMIT %s OFFSET %s", (status, min(max(limit, 1), 200), max(offset, 0)))
+    return {"items": rows}
+
+
+@router.post("/admin/kyc/{user_id}")
+def decide_kyc(user_id: int, body: KycDecision, admin: User = Depends(admin_only)):
+    decision = body.decision.upper()
+    if decision not in ("VERIFIED", "REJECTED"):
+        raise ApiError(400, "Validation failed", {"decision": "Use VERIFIED or REJECTED"})
+    if decision == "REJECTED" and not (body.note or "").strip():
+        raise ApiError(400, "Validation failed", {"note": "Give the reason for rejecting"})
+    with connect() as conn:
+        done = conn.execute("UPDATE customer_profiles SET kyc_status = %s, kyc_note = %s, kyc_reviewed_by = %s, "
+                            "kyc_reviewed_at = now() WHERE user_id = %s",
+                            (decision, (body.note or "").strip() or None, admin.id, user_id)).rowcount
+        if not done:
+            raise ApiError(404, "Customer not found")
+        audit(conn, admin.id, "KYC_" + decision, "user", user_id, {"note": body.note})
+    return {"userId": user_id, "kycStatus": decision}

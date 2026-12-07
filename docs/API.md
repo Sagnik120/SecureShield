@@ -36,9 +36,10 @@ Neon Postgres (pgvector enabled for the RAG step later)
 | GET | `/health`, `/api/health`, `/api/health/db`, `/api/v1/version` | Public | Platform checks (do not change) |
 | POST | `/api/auth/otp/send` | Public | Simulated OTP; returns `demoCode` (SS-A5) |
 | POST | `/api/auth/otp/verify` | Public | Marks the mobile verified |
-| POST | `/api/auth/register` | Public | Registration with KYC; always creates a CUSTOMER (SS-A1, A2) |
+| POST | `/api/auth/register` | Public | Registration with KYC; always creates a CUSTOMER with KYC `PENDING` (SS-A1, A2) |
 | POST | `/api/auth/login` | Public | Email or mobile + password (SS-A3) |
-| GET | `/api/me` | Signed in | Profile, PAN masked, KYC status |
+| GET | `/api/me` | Signed in | Profile, PAN masked, KYC status and `kycNote` |
+| PUT | `/api/me/kyc` | Customer | Correct name, DOB, PAN, PIN after a KYC rejection; status goes back to `PENDING` |
 | GET | `/api/plans?members=&cover=&pin=&sort=&no_copay=&maternity=` | Public | Plans with engine premiums, filter and sort (SS-B1, B2, B4) |
 | GET | `/api/plans/compare?ids=A,B,C[&members=&cover=]` | Public | Side by side, up to 3 (SS-B3) |
 | GET | `/api/quotes/addons` | Public | Add-on list and prices |
@@ -58,6 +59,12 @@ Neon Postgres (pgvector enabled for the RAG step later)
 | PUT | `/api/admin/plans/{id}/rates` | Admin | Base premium per cover |
 | GET/PUT | `/api/admin/rating-factors[/{type}/{key}]` | Admin | Family and age-band factors |
 | GET | `/api/admin/audit-log` | Admin | Audit log (paginated) |
+| GET | `/api/admin/kyc?status=PENDING` | Admin | KYC review queue (PAN shown masked) |
+| POST | `/api/admin/kyc/{user_id}` | Admin | `{decision: VERIFIED or REJECTED, note}`; a note is required to reject |
+| GET | `/api/admin/proposals?status=REFERRED` | Admin | Referred proposals with reasons and health declarations |
+| POST | `/api/admin/proposals/{id}/decision` | Admin | `{decision: ACCEPTED or DECLINED, note}` (underwriter role) |
+| GET | `/api/admin/claims?status=ELIGIBILITY_CHECK` | Admin | Claims ready for a decision, with the eligibility check |
+| POST | `/api/admin/claims/{id}/decision` | Admin | `{decision: APPROVED or REJECTED, amount, note}`; amount needed to approve, note to reject |
 
 ## The customer journey, screen by screen
 
@@ -66,7 +73,7 @@ Neon Postgres (pgvector enabled for the RAG step later)
 3. **Compare** → `GET /api/plans/compare?ids=OI-CP,BG-FS,HL-PH&members=...&cover=...`
 4. **Premium breakdown** → `POST /api/quotes/preview` on every change; **Continue** → `POST /api/quotes` (keep `quoteRef`)
 5. **Proposal** → `POST /api/proposals` → show `status`, `reasons`, `checks`; enable **Go to payment** only if `canPay`
-6. **Payment** → create one `Idempotency-Key` (`crypto.randomUUID()`) when the page opens and reuse it for every click → `POST /api/payments`. `status: FAILED` → show `message`, make a new key to retry.
+6. **Payment** (needs KYC `VERIFIED` by an admin, otherwise `409`) → create one `Idempotency-Key` (`crypto.randomUUID()`) when the page opens and reuse it for every click → `POST /api/payments`. `status: FAILED` → show `message`, make a new key to retry.
 7. **My policies** → `GET /api/policies` (status, `freeLookEnd`, `canCancel`, `renewal.daysUntilRenewal`)
 8. **Claim** → `POST /api/claims` → upload with `POST /api/claims/{id}/documents` → tracker from `GET /api/claims/{id}`
 9. **AI assistant and RAG**: added in the next phase.

@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from app.core import config, security
 from app.core.db import connect, one_row
 from app.core.utils import ApiError, audit, city_for_pin
-from app.gateway.auth import User, any_user
+from app.gateway.auth import User, any_user, customer_only
 from app.rules.dates import age_on
 
 router = APIRouter(prefix="/api", tags=["auth"])
@@ -75,6 +75,7 @@ def verify_otp(body: OtpVerify):
         if not row or row["code"] != body.code.strip() or row["expires_at"] < datetime.now(timezone.utc):
             raise ApiError(400, "Validation failed", {"code": "The code is wrong or has expired"})
         conn.execute("UPDATE otp_codes SET verified = TRUE WHERE mobile = %s", (mobile,))
+        conn.execute("UPDATE users SET mobile_verified = TRUE WHERE mobile = %s", (mobile,))
     return {"verified": True}
 
 
@@ -127,7 +128,7 @@ def register(body: Register):
                      "pin_code, city, kyc_status, consent_at, renewal_reminders) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,now(),%s)",
                      (user["id"], body.full_name.strip(), body.dob, security.encrypt_pan(pan), security.mask_pan(pan),
                       security.pan_hash(pan), body.pin_code.strip(), city_for_pin(body.pin_code.strip()),
-                      "VERIFIED" if verified else "PENDING", body.renewal_reminders))
+                      "PENDING", body.renewal_reminders))
         audit(conn, user["id"], "REGISTER", "user", user["id"])
     return {"token": security.make_token(user["id"], "CUSTOMER"), "user": profile(user["id"])}
 
@@ -147,7 +148,7 @@ def login(body: Login):
 def profile(user_id: int) -> dict:
     with connect() as conn:
         row = one_row(conn, "SELECT u.id, u.role, u.email, u.mobile, u.mobile_verified, p.full_name, p.dob, p.pan_masked, "
-                            "p.pin_code, p.city, p.kyc_status, p.renewal_reminders FROM users u "
+                            "p.pin_code, p.city, p.kyc_status, p.kyc_note, p.renewal_reminders FROM users u "
                             "LEFT JOIN customer_profiles p ON p.user_id = u.id WHERE u.id = %s", (user_id,))
     if not row:
         raise ApiError(404, "Not found")
@@ -155,11 +156,47 @@ def profile(user_id: int) -> dict:
            "mobileVerified": row["mobile_verified"], "fullName": row["full_name"]}
     if row["role"] == "CUSTOMER":
         out.update({"dob": row["dob"], "age": age_on(row["dob"], config.today()), "panMasked": row["pan_masked"],
-                    "pinCode": row["pin_code"], "city": row["city"], "kycStatus": row["kyc_status"],
+                    "pinCode": row["pin_code"], "city": row["city"], "kycStatus": row["kyc_status"], "kycNote": row["kyc_note"],
                     "renewalReminders": row["renewal_reminders"]})
     return out
 
 
 @router.get("/me")
 def me(user: User = Depends(any_user)):
+    return profile(user.id)
+
+
+class KycResubmit(BaseModel):
+    full_name: str
+    dob: date
+    pan: str
+    pin_code: str
+
+
+@router.put("/me/kyc")
+def resubmit_kyc(body: KycResubmit, user: User = Depends(customer_only)):
+    errors = {}
+    if len(body.full_name.strip()) < 2:
+        errors["full_name"] = "Enter your full name as on PAN"
+    if age_on(body.dob, config.today()) < 18:
+        errors["dob"] = "You must be at least 18 years old"
+    pan = body.pan.strip().upper()
+    if not PAN.match(pan):
+        errors["pan"] = f"PAN must be 10 characters: 5 letters, 4 digits, 1 letter. You entered {len(pan)}"
+    if not PIN.match(body.pin_code.strip()):
+        errors["pin_code"] = "PIN code must be 6 digits"
+    if errors:
+        raise ApiError(400, "Validation failed", errors)
+    with connect() as conn:
+        current = one_row(conn, "SELECT kyc_status FROM customer_profiles WHERE user_id = %s FOR UPDATE", (user.id,))
+        if current["kyc_status"] != "REJECTED":
+            raise ApiError(409, "You can resubmit KYC only after it was rejected")
+        if one_row(conn, "SELECT 1 FROM customer_profiles WHERE pan_hash = %s AND user_id <> %s", (security.pan_hash(pan), user.id)):
+            raise ApiError(409, "This PAN is already registered")
+        conn.execute("UPDATE customer_profiles SET full_name = %s, dob = %s, pan_encrypted = %s, pan_masked = %s, pan_hash = %s, "
+                     "pin_code = %s, city = %s, kyc_status = 'PENDING', kyc_note = NULL, kyc_reviewed_by = NULL, "
+                     "kyc_reviewed_at = NULL WHERE user_id = %s",
+                     (body.full_name.strip(), body.dob, security.encrypt_pan(pan), security.mask_pan(pan), security.pan_hash(pan),
+                      body.pin_code.strip(), city_for_pin(body.pin_code.strip()), user.id))
+        audit(conn, user.id, "KYC_RESUBMITTED", "user", user.id)
     return profile(user.id)

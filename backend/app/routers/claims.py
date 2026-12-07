@@ -51,7 +51,9 @@ def claim_json(conn, c: dict) -> dict:
         "id": c["id"], "claimNo": c["claim_no"], "policyId": c["policy_id"], "policyNo": c["policy_no"],
         "planName": c["plan_name"], "member": c["member_name"], "hospital": c["hospital"],
         "admissionDate": c["admission_date"], "mode": c["mode"], "cause": c["cause"], "estimate": amt(c["estimate"]),
-        "status": c["status"], "decision": c["decision"], "tracker": tracker(c), "eligibility": c["eligibility"],
+        "status": c["status"], "decision": c["decision"], "decisionNote": c["decision_note"],
+        "approvedAmount": amt(c["approved_amount"]) if c["approved_amount"] is not None else None,
+        "tracker": tracker(c), "eligibility": c["eligibility"],
         "documents": [{"type": d["doc_type"], "label": DOC_LABELS[d["doc_type"]], "status": d["status"],
                        "fileName": d["file_name"], "uploadedAt": d["uploaded_at"],
                        "note": "Due after discharge" if d["doc_type"] == "DISCHARGE_SUMMARY" and d["status"] == "DUE"

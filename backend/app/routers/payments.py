@@ -73,6 +73,9 @@ def pay(body: PaymentRequest, user: User = Depends(customer_only),
     failure = sandbox_result(body)
 
     with connect() as conn:
+        kyc = one_row(conn, "SELECT kyc_status FROM customer_profiles WHERE user_id = %s", (user.id,))
+        if not kyc or kyc["kyc_status"] != "VERIFIED":
+            raise ApiError(409, "Your KYC must be verified by SecureShield before you can pay")
         existing = one_row(conn, "SELECT * FROM payments WHERE idempotency_key = %s", (key,))
         if existing:
             if existing["customer_id"] != user.id:

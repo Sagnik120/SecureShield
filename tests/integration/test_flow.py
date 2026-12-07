@@ -149,3 +149,62 @@ def test_claim_on_care_plus(neha):
         assert up.status_code == 200, up.text
     done = up.json()
     assert done["status"] == "ELIGIBILITY_CHECK" and done["eligibility"]["payableEstimate"] == "112500"
+
+
+def test_admin_verifies_kyc_before_payment():
+    n = uuid.uuid4().int % 10**8
+    reg = c.post("/api/auth/register", json={
+        "full_name": "Kyc Test", "dob": dob_for(35), "mobile": f"8{n:09d}", "email": f"kyc{n}@example.com",
+        "pan": f"KYCAB{n % 10000:04d}K", "pin_code": "411013", "password": "Demo@1234", "confirm_password": "Demo@1234",
+        "consent_terms": True, "consent_kyc": True})
+    assert reg.status_code == 201 and reg.json()["user"]["kycStatus"] == "PENDING"
+    me, user_id = {"Authorization": f"Bearer {reg.json()['token']}"}, reg.json()["user"]["id"]
+    p = make_proposal(me, [{"name": "Kyc", "relationship": "self", "dob": dob_for(35), "age": 35}])
+    pay = {"proposal_id": p.json()["id"], "method": "UPI", "upi_id": "kyc@okbank", "idempotency_key": str(uuid.uuid4())}
+    assert c.post("/api/payments", headers=me, json=pay).status_code == 409
+
+    admin = login("admin@secureshield.example")
+    assert c.get("/api/admin/kyc", headers=me).status_code == 403
+    assert any(i["id"] == user_id for i in c.get("/api/admin/kyc", headers=admin).json()["items"])
+    assert c.post(f"/api/admin/kyc/{user_id}", headers=admin, json={"decision": "REJECTED"}).status_code == 400
+    assert c.post(f"/api/admin/kyc/{user_id}", headers=admin, json={"decision": "VERIFIED"}).json()["kycStatus"] == "VERIFIED"
+    assert c.post("/api/payments", headers=me, json=pay).json()["status"] == "SUCCESS"
+
+
+def test_admin_accepts_referred_proposal(neha):
+    admin = login("admin@secureshield.example")
+    p = make_proposal(neha, [{"name": "Neha", "relationship": "self", "dob": dob_for(35), "age": 35, "has_condition": True,
+                              "condition_details": "Kidney disease", "condition_since": "2024-01-01"}])
+    pid = p.json()["id"]
+    assert any(i["id"] == pid for i in c.get("/api/admin/proposals", headers=admin).json()["items"])
+    assert c.post(f"/api/admin/proposals/{pid}/decision", headers=neha, json={"decision": "ACCEPTED", "note": "x"}).status_code == 403
+    r = c.post(f"/api/admin/proposals/{pid}/decision", headers=admin, json={"decision": "ACCEPTED", "note": "Reports reviewed"})
+    assert r.json()["canPay"] and c.get(f"/api/proposals/{pid}", headers=neha).json()["status"] == "ACCEPTED"
+    assert c.post(f"/api/admin/proposals/{pid}/decision", headers=admin, json={"decision": "DECLINED", "note": "x"}).status_code == 409
+
+
+def test_admin_decides_claim(neha):
+    admin = login("admin@secureshield.example")
+    claim = next(i for i in c.get("/api/admin/claims", headers=admin).json()["items"])
+    bad = c.post(f"/api/admin/claims/{claim['id']}/decision", headers=admin, json={"decision": "APPROVED"})
+    assert bad.status_code == 400
+    r = c.post(f"/api/admin/claims/{claim['id']}/decision", headers=admin, json={"decision": "APPROVED", "amount": 112500})
+    assert r.json()["approvedAmount"] == 112500
+    detail = c.get(f"/api/claims/{claim['id']}", headers=neha).json()
+    assert detail["status"] == "DECIDED" and detail["tracker"][3]["status"] == "DONE"
+
+
+def test_rejected_kyc_can_resubmit():
+    n = uuid.uuid4().int % 10**8
+    reg = c.post("/api/auth/register", json={
+        "full_name": "Resubmit Test", "dob": dob_for(30), "mobile": f"7{n:09d}", "email": f"re{n}@example.com",
+        "pan": f"RESUB{n % 10000:04d}R", "pin_code": "411013", "password": "Demo@1234", "confirm_password": "Demo@1234",
+        "consent_terms": True, "consent_kyc": True})
+    me, user_id = {"Authorization": f"Bearer {reg.json()['token']}"}, reg.json()["user"]["id"]
+    fix = {"full_name": "Resubmit Test", "dob": dob_for(30), "pan": f"RESUC{n % 10000:04d}R", "pin_code": "411013"}
+    assert c.put("/api/me/kyc", headers=me, json=fix).status_code == 409
+    admin = login("admin@secureshield.example")
+    c.post(f"/api/admin/kyc/{user_id}", headers=admin, json={"decision": "REJECTED", "note": "Name does not match PAN"})
+    assert c.get("/api/me", headers=me).json()["kycNote"] == "Name does not match PAN"
+    r = c.put("/api/me/kyc", headers=me, json=fix)
+    assert r.status_code == 200 and r.json()["kycStatus"] == "PENDING" and r.json()["kycNote"] is None
